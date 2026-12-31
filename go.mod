@@ -10,7 +10,7 @@ require (
 	github.com/pkg/errors v0.9.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.21.0
-	github.com/vmware/go-vcloud-director/v3 v3.1.2
+	github.com/vmware/go-vcloud-director/v3 v3.0.0 // v3.1 queries tasks by a status ("postRunning") that VCD 10.6 rejects, which breaks deleting catalogs
 	github.com/zclconf/go-cty v1.19.0
 )
 
