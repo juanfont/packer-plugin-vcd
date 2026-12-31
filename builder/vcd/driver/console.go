@@ -1,12 +1,14 @@
 package driver
 
 import (
+	"context"
 	"encoding/xml"
 	"fmt"
 	"log"
 	"net/http"
 	"strings"
 
+	"github.com/juanfont/packer-plugin-vcd/console"
 	"github.com/vmware/go-vcloud-director/v3/govcd"
 	"github.com/vmware/go-vcloud-director/v3/types/v56"
 )
@@ -105,4 +107,34 @@ func (t *MksTicket) WebSocketURL() string {
 
 	// Format: wss://host:port/port;ticket
 	return fmt.Sprintf("wss://%s:%d/%d;%s", host, port, port, ticket)
+}
+
+// ConsoleTarget describes the console this ticket gives access to.
+func (t *MksTicket) ConsoleTarget(insecure bool) console.Target {
+	return console.Target{URL: t.WebSocketURL(), Origin: "https://" + t.Host, Insecure: insecure}
+}
+
+// CaptureConsole takes a screenshot of a running VM's console, over a
+// connection of its own.
+func CaptureConsole(ctx context.Context, client *govcd.VCDClient, vmHref string, insecure bool) (*console.Screenshot, error) {
+	type result struct {
+		ticket *MksTicket
+		err    error
+	}
+	// govcd requests can't be cancelled, so stop waiting for them instead.
+	acquired := make(chan result, 1)
+	go func() {
+		ticket, err := AcquireMksTicketDirect(client, vmHref)
+		acquired <- result{ticket, err}
+	}()
+
+	select {
+	case <-ctx.Done():
+		return nil, fmt.Errorf("acquiring console ticket: %w", ctx.Err())
+	case r := <-acquired:
+		if r.err != nil {
+			return nil, r.err
+		}
+		return console.Capture(ctx, r.ticket.ConsoleTarget(insecure))
+	}
 }

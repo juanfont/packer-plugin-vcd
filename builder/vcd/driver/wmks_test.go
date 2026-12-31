@@ -105,3 +105,14 @@ func TestConnectErrorHidesTicket(t *testing.T) {
 		t.Fatalf("err = %v, want the status and no ticket", err)
 	}
 }
+
+func TestConsoleTarget(t *testing.T) {
+	ticket := &MksTicket{Host: "h", Port: 443, Ticket: "cst-1"}
+	got := ticket.ConsoleTarget(true)
+	if got.URL != "wss://h:443/443;/cst-1" || got.URL != ticket.WebSocketURL() {
+		t.Errorf("URL = %q", got.URL)
+	}
+	if got.Origin != "https://h" || !got.Insecure {
+		t.Errorf("Origin = %q, Insecure = %v", got.Origin, got.Insecure)
+	}
+}

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -52,6 +53,13 @@ var consoleTestCmd = &cobra.Command{
 	Run:   runConsoleTest,
 }
 
+var screenshotCmd = &cobra.Command{
+	Use:   "screenshot [vm-href]",
+	Short: "Save a PNG of a running VM's console",
+	Args:  cobra.ExactArgs(1),
+	Run:   runScreenshot,
+}
+
 var debugIPCmd = &cobra.Command{
 	Use:   "debug-ip",
 	Short: "Debug IP discovery - show pool ranges and used IPs",
@@ -78,6 +86,7 @@ func init() {
 	rootCmd.AddCommand(createVMCmd)
 	rootCmd.AddCommand(fullTestCmd)
 	rootCmd.AddCommand(consoleTestCmd)
+	rootCmd.AddCommand(screenshotCmd)
 	rootCmd.AddCommand(debugIPCmd)
 	rootCmd.AddCommand(listSizingPoliciesCmd)
 	rootCmd.AddCommand(cleanupCmd)
@@ -85,6 +94,9 @@ func init() {
 	// Flags for console-test
 	consoleTestCmd.Flags().String("text", "hello", "Text to type via console")
 	consoleTestCmd.Flags().Bool("enter", false, "Press Enter after text")
+
+	// Flags for screenshot
+	screenshotCmd.Flags().String("output", "console.png", "File to write")
 
 	// Flags for create-vm
 	createVMCmd.Flags().String("catalog", "", "Catalog containing the ISO")
@@ -797,8 +809,6 @@ func runConsoleTest(cmd *cobra.Command, args []string) {
 	fmt.Printf("MKS Ticket acquired:\n")
 	fmt.Printf("  Host: %s\n", ticket.Host)
 	fmt.Printf("  Port: %d\n", ticket.Port)
-	fmt.Printf("  Ticket: %s...\n", ticket.Ticket[:min(20, len(ticket.Ticket))])
-	fmt.Printf("  WebSocket URL: %s\n", ticket.WebSocketURL())
 
 	// Connect to console
 	fmt.Println("\nConnecting to VM console...")
@@ -832,6 +842,33 @@ func runConsoleTest(cmd *cobra.Command, args []string) {
 	}
 
 	fmt.Println("\nConsole test complete!")
+}
+
+func runScreenshot(cmd *cobra.Command, args []string) {
+	output, _ := cmd.Flags().GetString("output")
+
+	d, err := getDriver()
+	if err != nil {
+		fmt.Printf("Connection failed: %v\n", err)
+		os.Exit(1)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	shot, err := driver.CaptureConsole(ctx, d.GetClient(), args[0], true)
+	if err != nil {
+		fmt.Printf("Error capturing console: %v\n", err)
+		os.Exit(1)
+	}
+	if err := shot.WriteFile(output); err != nil {
+		fmt.Printf("Error saving screenshot: %v\n", err)
+		os.Exit(1)
+	}
+	size := shot.Image.Bounds().Size()
+	fmt.Printf("Saved %s (%dx%d)\n", output, size.X, size.Y)
+	if !shot.Complete {
+		fmt.Println("Warning: the picture is incomplete, missing areas are black")
+	}
 }
 
 func runDebugIP(cmd *cobra.Command, args []string) {
