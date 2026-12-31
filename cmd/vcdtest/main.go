@@ -123,12 +123,16 @@ func getEnv(keys ...string) string {
 	return ""
 }
 
+func insecureTLS() bool {
+	return getEnv("VCD_VERIFY_SSL") == "false" || getEnv("PKR_VAR_vcd_insecure") == "true"
+}
+
 func getDriver() (driver.Driver, error) {
 	host := getEnv("VCD_HOST", "PKR_VAR_vcd_host")
 	username := getEnv("VCD_USERNAME", "PKR_VAR_vcd_username")
 	password := getEnv("VCD_PASSWORD", "PKR_VAR_vcd_password")
 	org := getEnv("VCD_ORG", "PKR_VAR_vcd_org")
-	insecure := getEnv("VCD_VERIFY_SSL") == "false" || getEnv("PKR_VAR_vcd_insecure") == "true"
+	insecure := insecureTLS()
 
 	if host == "" || username == "" || password == "" || org == "" {
 		return nil, fmt.Errorf("missing required environment variables: VCD_HOST (or PKR_VAR_vcd_host), VCD_USERNAME, VCD_PASSWORD, VCD_ORG")
@@ -855,7 +859,7 @@ func runScreenshot(cmd *cobra.Command, args []string) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	shot, err := driver.CaptureConsole(ctx, d.GetClient(), args[0], true)
+	shot, err := driver.CaptureConsole(ctx, d.GetClient(), args[0], insecureTLS())
 	if err != nil {
 		fmt.Printf("Error capturing console: %v\n", err)
 		os.Exit(1)

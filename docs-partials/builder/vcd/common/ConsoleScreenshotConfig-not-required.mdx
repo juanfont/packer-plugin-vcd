@@ -1,0 +1,19 @@
+<!-- Code generated from the comments of the ConsoleScreenshotConfig struct in builder/vcd/common/console_screenshot.go; DO NOT EDIT MANUALLY -->
+
+- `console_screenshot_dir` (string) - Directory where PNG pictures of the VM console are saved: one after the
+  boot command, and one if the build fails, before the VM is powered off.
+  It is created if needed. Pictures from an earlier build with the same VM
+  name are overwritten, but not deleted. Unset by default, which disables
+  console pictures.
+  
+  ~> **Note:** The console can show passwords and tokens. Treat the
+  pictures as secrets, especially if you store them as CI artifacts.
+  
+  ~> **Note:** With `-on-error=abort` there is no picture of the failure,
+  because Packer leaves the VM running.
+
+- `console_screenshot_interval` (duration string | ex: "1h5m2s") - Also save a picture at this interval while waiting for the VM to become
+  reachable, such as `5m`. The minimum is `1m`. Requires
+  `console_screenshot_dir`. Unset by default.
+
+<!-- End of code generated from the comments of the ConsoleScreenshotConfig struct in builder/vcd/common/console_screenshot.go; -->

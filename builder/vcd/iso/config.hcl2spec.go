@@ -75,6 +75,8 @@ type FlatConfig struct {
 	BootWait                  *string                           `mapstructure:"boot_wait" cty:"boot_wait" hcl:"boot_wait"`
 	BootCommand               []string                          `mapstructure:"boot_command" cty:"boot_command" hcl:"boot_command"`
 	BootKeyInterval           *string                           `mapstructure:"boot_key_interval" cty:"boot_key_interval" hcl:"boot_key_interval"`
+	ConsoleScreenshotDir      *string                           `mapstructure:"console_screenshot_dir" cty:"console_screenshot_dir" hcl:"console_screenshot_dir"`
+	ConsoleScreenshotInterval *string                           `mapstructure:"console_screenshot_interval" cty:"console_screenshot_interval" hcl:"console_screenshot_interval"`
 	RemoveNetworkAdapter      *bool                             `mapstructure:"remove_network_adapter" cty:"remove_network_adapter" hcl:"remove_network_adapter"`
 	BootOrder                 *string                           `mapstructure:"boot_order" cty:"boot_order" hcl:"boot_order"`
 	WaitTimeout               *string                           `mapstructure:"ip_wait_timeout" cty:"ip_wait_timeout" hcl:"ip_wait_timeout"`
@@ -211,6 +213,8 @@ func (*FlatConfig) HCL2Spec() map[string]hcldec.Spec {
 		"boot_wait":                    &hcldec.AttrSpec{Name: "boot_wait", Type: cty.String, Required: false},
 		"boot_command":                 &hcldec.AttrSpec{Name: "boot_command", Type: cty.List(cty.String), Required: false},
 		"boot_key_interval":            &hcldec.AttrSpec{Name: "boot_key_interval", Type: cty.String, Required: false},
+		"console_screenshot_dir":       &hcldec.AttrSpec{Name: "console_screenshot_dir", Type: cty.String, Required: false},
+		"console_screenshot_interval":  &hcldec.AttrSpec{Name: "console_screenshot_interval", Type: cty.String, Required: false},
 		"remove_network_adapter":       &hcldec.AttrSpec{Name: "remove_network_adapter", Type: cty.Bool, Required: false},
 		"boot_order":                   &hcldec.AttrSpec{Name: "boot_order", Type: cty.String, Required: false},
 		"ip_wait_timeout":              &hcldec.AttrSpec{Name: "ip_wait_timeout", Type: cty.String, Required: false},

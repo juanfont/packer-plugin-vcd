@@ -224,6 +224,16 @@ func (b *Builder) Run(ctx context.Context, ui packersdk.Ui, hook packersdk.Hook)
 		)
 	}
 
+	consoleShots := &common.ConsoleScreenshotter{
+		Config:   &b.config.ConsoleScreenshotConfig,
+		VMName:   b.config.LocationConfig.VMName,
+		Insecure: b.config.ConnectConfig.InsecureConnection,
+	}
+	consoleWatch := &common.StepConsoleWatch{
+		Shots:          consoleShots,
+		HasBootCommand: len(b.config.BootCommand) > 0,
+	}
+
 	// Common final steps for both flows
 	steps = append(steps,
 		// Power on VM (with IP conflict retry logic)
@@ -233,12 +243,19 @@ func (b *Builder) Run(ctx context.Context, ui packersdk.Ui, hook packersdk.Hook)
 			NetworkName: b.config.LocationConfig.Network,
 		},
 
+		// Picture of the console if a later step fails. Right after StepRun, so
+		// that its cleanup comes before the VM is powered off.
+		&common.StepConsoleFailureScreenshot{Shots: consoleShots},
+
 		// Boot command via WMKS console
 		&common.StepBootCommand{
 			Config: &b.config.BootCommandConfig,
 			VMName: b.config.LocationConfig.VMName,
 			Ctx:    b.config.ctx,
 		},
+
+		// Pictures of the console after the boot command and while waiting
+		consoleWatch,
 
 		// Wait for VM to get IP address (for communicator)
 		&common.StepWaitForIP{
@@ -251,6 +268,8 @@ func (b *Builder) Run(ctx context.Context, ui packersdk.Ui, hook packersdk.Hook)
 			Host:      common.CommHost(b.config.Comm.Host()),
 			SSHConfig: b.config.Comm.SSHConfigFunc(),
 		},
+
+		&common.StepConsoleWatchStop{Watch: consoleWatch},
 
 		// Run provisioners
 		&commonsteps.StepProvision{},
