@@ -37,8 +37,10 @@ func (fb *framebuffer) complete() bool { return fb.missing == 0 }
 func (fb *framebuffer) empty() bool    { return fb.missing == len(fb.covered) }
 
 func (fb *framebuffer) check(r image.Rectangle) error {
-	if !r.In(fb.img.Bounds()) {
-		return fmt.Errorf("rectangle %v is outside the %v screen", r, fb.img.Bounds().Max)
+	// Not Rectangle.In, which accepts any empty rectangle wherever it is.
+	size := fb.img.Bounds().Max
+	if r.Min.X < 0 || r.Min.Y < 0 || r.Max.X > size.X || r.Max.Y > size.Y {
+		return fmt.Errorf("rectangle %v is outside the %v screen", r, size)
 	}
 	return nil
 }

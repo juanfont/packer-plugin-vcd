@@ -305,6 +305,8 @@ func TestCaptureRejectsBadSizes(t *testing.T) {
 		"copy from outside the screen": update(rect(0, 0, 2, 2, testEncCopyRect, 0, 3, 0, 0)),
 		"huge resize":                  update(rect(0, 0, 65535, 65535, testEncDesktopSiz)),
 		"PNG larger than rectangle":    update(pngRect(0, 0, 2, 2, solid(4, 2, testColor))),
+		"empty but outside, tall":      update(fill(0, 0, 0, 9, testColor)),
+		"empty but outside, right":     update(rect(9, 0, 0, 1, testEncRaw)),
 		"unknown encoding":             update(rect(0, 0, 2, 2, 12345)),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -336,5 +338,27 @@ func TestCaptureErrorHidesTicket(t *testing.T) {
 		if strings.Contains(err.Error(), "cst-SECRET") {
 			t.Fatalf("error leaks the ticket: %v", err)
 		}
+	}
+}
+
+// Data that has already arrived must not keep us busy past the time limit.
+func TestCaptureStopsMidUpdate(t *testing.T) {
+	const side = 4096
+	rects := make([][]byte, 5000)
+	for i := range rects {
+		rects[i] = fill(0, 0, side, side-1, testColor)
+	}
+	start := time.Now()
+	s, err := capture(t, 500*time.Millisecond, func(f *fakeConsole) {
+		f.handshake(side, side)
+		f.send(update(rects...))
+		f.waitClosed()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantComplete(t, s, false)
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("took %s", d)
 	}
 }

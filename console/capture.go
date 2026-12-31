@@ -76,7 +76,7 @@ func Capture(ctx context.Context, t Target) (*Screenshot, error) {
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 
-	s := &session{conn: conn}
+	s := &session{ctx: ctx, conn: conn}
 	if err := s.handshake(); err != nil {
 		if ctx.Err() != nil {
 			err = ctx.Err()
@@ -132,6 +132,7 @@ func (e *connError) Error() string { return e.err.Error() }
 func (e *connError) Unwrap() error { return e.err }
 
 type session struct {
+	ctx     context.Context
 	conn    *websocket.Conn
 	pending []byte // rest of the last WebSocket frame
 	fb      *framebuffer
@@ -143,6 +144,11 @@ type session struct {
 // Read joins WebSocket frames into a byte stream, since frame boundaries say
 // nothing about RFB message boundaries.
 func (s *session) Read(p []byte) (int, error) {
+	// Closing the connection doesn't stop us from working through data that
+	// has already arrived, which can be a lot of drawing.
+	if err := s.ctx.Err(); err != nil {
+		return 0, &connError{err}
+	}
 	for len(s.pending) == 0 {
 		_, data, err := s.conn.ReadMessage()
 		if err != nil {
