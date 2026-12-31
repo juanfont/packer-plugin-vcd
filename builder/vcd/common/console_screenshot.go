@@ -30,8 +30,13 @@ type ConsoleScreenshotConfig struct {
 	// ~> **Note:** The console can show passwords and tokens. Treat the
 	// pictures as secrets, especially if you store them as CI artifacts.
 	//
-	// ~> **Note:** With `-on-error=abort` there is no picture of the failure,
-	// because Packer leaves the VM running.
+	// ~> **Note:** VCD allows one console session per VM. While you have the VM's
+	// web console open, pictures fail with a warning about an invalid state.
+	//
+	// ~> **Note:** The picture of the failure is part of Packer's cleanup, so
+	// there is none with `-on-error=abort` or
+	// `-on-error=run-cleanup-provisioner`, or if you choose to abort when
+	// Packer asks.
 	ConsoleScreenshotDir string `mapstructure:"console_screenshot_dir"`
 
 	// Also save a picture at this interval while waiting for the VM to become
