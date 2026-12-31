@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -149,7 +150,10 @@ type WMKSClient struct {
 	specialDelay  time.Duration
 	authToken     string // VCD authorization token
 	authHeader    string // VCD auth header name (x-vcloud-authorization or Authorization)
-	stopReader    chan struct{} // signals the background reader/keepalive to stop
+	stopReader    chan struct{} // closed by Close to stop the background goroutines
+	closeOnce     sync.Once
+	closeErr      error
+	background    sync.WaitGroup // reader and keepalive goroutines
 	connectedAt   time.Time     // track connection start time
 	bytesWritten  int64         // track bytes sent
 	keysPressed   int           // track number of keys sent
@@ -233,9 +237,11 @@ func (c *WMKSClient) Connect() error {
 	conn, resp, err := dialer.Dial(wsURL, headers)
 	if err != nil {
 		if resp != nil {
-			return fmt.Errorf("failed to connect to WMKS at %s (status %d): %w", wsURL, resp.StatusCode, err)
+			return fmt.Errorf("failed to connect to WMKS at %s (status %d)", c.ticket.Host, resp.StatusCode)
 		}
-		return fmt.Errorf("failed to connect to WMKS at %s: %w", wsURL, err)
+		// The URL contains the ticket, so keep it out of the error.
+		reason := strings.ReplaceAll(err.Error(), c.ticket.Ticket, "<redacted>")
+		return fmt.Errorf("failed to connect to WMKS at %s: %s", c.ticket.Host, reason)
 	}
 
 	c.conn = conn
@@ -255,73 +261,26 @@ func (c *WMKSClient) Connect() error {
 	// gorilla/websocket requires that reads happen from a single goroutine, so we
 	// dedicate this goroutine to all reading.
 	c.stopReader = make(chan struct{})
+	readerDone := make(chan struct{})
+	c.background.Add(2)
 	go func() {
-		defer func() {
-			recover() // Recover from panic if connection is closed while reading
-		}()
-		consecutiveErrors := 0
-		for {
-			select {
-			case <-c.stopReader:
-				return
-			default:
-			}
-			c.conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
-			msgType, data, err := c.conn.ReadMessage()
-			if err != nil {
-				select {
-				case <-c.stopReader:
-					return
-				default:
-				}
-				if websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway) {
-					log.Printf("[DEBUG] WMKS connection closed normally after %s", time.Since(c.connectedAt))
-					return
-				}
-				if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
-					log.Printf("[WARN] WMKS unexpected connection close after %s (keys=%d, bytes=%d): %v",
-						time.Since(c.connectedAt), c.keysPressed, c.bytesWritten, err)
-					return
-				}
-				// Track consecutive non-timeout errors to detect dead connections
-				if !isTimeoutError(err) {
-					consecutiveErrors++
-					if consecutiveErrors >= 3 {
-						log.Printf("[WARN] WMKS reader: %d consecutive errors, connection likely dead: %v", consecutiveErrors, err)
-					}
-				}
-				continue
-			}
-			consecutiveErrors = 0
-			if msgType != websocket.BinaryMessage || len(data) == 0 {
-				continue
-			}
-
-			if len(data) >= 2 && data[0] == msgTypeBinary {
-				// VMware protocol message (type 127)
-				c.handleServerMessage(data)
-			} else if data[0] == 0 {
-				// FramebufferUpdate (RFB type 0) — mirror wmks.js behavior:
-				// after each update, ACK it and request the next frame.
-				// This keeps bidirectional data flowing and satisfies server
-				// flow control (serverCapUpdateAck).
-				if c.useVMWAck {
-					c.sendAck()
-				}
-				c.sendFBUpdateRequest(true) // request next frame immediately
-			}
-		}
+		defer c.background.Done()
+		defer close(readerDone)
+		c.readLoop()
 	}()
 
 	// Start keepalive goroutine: send periodic FramebufferUpdateRequests to keep
 	// server-to-client data flowing. Without this, the VCD proxy detects an idle
 	// connection (no data from server) and closes it after ~30-36 seconds.
 	go func() {
+		defer c.background.Done()
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-c.stopReader:
+				return
+			case <-readerDone:
 				return
 			case <-ticker.C:
 				c.sendFBUpdateRequest(true) // incremental update
@@ -330,6 +289,40 @@ func (c *WMKSClient) Connect() error {
 	}()
 
 	return nil
+}
+
+// readLoop handles server messages until the connection ends. It sets no read
+// deadline: a gorilla/websocket connection can't be read again after a timeout.
+// Close unblocks the pending read by closing the connection.
+func (c *WMKSClient) readLoop() {
+	for {
+		msgType, data, err := c.conn.ReadMessage()
+		if err != nil {
+			select {
+			case <-c.stopReader: // we closed it
+			default:
+				log.Printf("[WARN] WMKS connection lost after %s: %v", time.Since(c.connectedAt), err)
+			}
+			return
+		}
+		if msgType != websocket.BinaryMessage || len(data) == 0 {
+			continue
+		}
+
+		if len(data) >= 2 && data[0] == msgTypeBinary {
+			// VMware protocol message (type 127)
+			c.handleServerMessage(data)
+		} else if data[0] == 0 {
+			// FramebufferUpdate (RFB type 0) — mirror wmks.js behavior:
+			// after each update, ACK it and request the next frame.
+			// This keeps bidirectional data flowing and satisfies server
+			// flow control (serverCapUpdateAck).
+			if c.useVMWAck {
+				c.sendAck()
+			}
+			c.sendFBUpdateRequest(true) // request next frame immediately
+		}
+	}
 }
 
 // rfbHandshake performs the RFB protocol negotiation
@@ -585,18 +578,21 @@ func (c *WMKSClient) sendAck() {
 	}
 }
 
-// Close closes the WebSocket connection
+// Close closes the WebSocket connection and waits for the background
+// goroutines to end. It is safe to call more than once.
 func (c *WMKSClient) Close() error {
-	if c.conn != nil {
+	if c.conn == nil {
+		return nil
+	}
+	c.closeOnce.Do(func() {
 		c.connected = false
 		if c.stopReader != nil {
 			close(c.stopReader)
-			// Give the reader goroutine a moment to exit
-			time.Sleep(100 * time.Millisecond)
 		}
-		return c.conn.Close()
-	}
-	return nil
+		c.closeErr = c.conn.Close()
+		c.background.Wait()
+	})
+	return c.closeErr
 }
 
 // SendKeyEvent sends a single key event (press or release)
@@ -768,14 +764,6 @@ func charToScanCode(char rune) (scanCode int, shift bool) {
 	default:
 		return 0, false
 	}
-}
-
-// isTimeoutError checks if an error is a network timeout (as opposed to a real error)
-func isTimeoutError(err error) bool {
-	if ne, ok := err.(interface{ Timeout() bool }); ok {
-		return ne.Timeout()
-	}
-	return false
 }
 
 // SendSpecialKey sends a special key by name (e.g., "ENTER", "F1", "ESCAPE")
