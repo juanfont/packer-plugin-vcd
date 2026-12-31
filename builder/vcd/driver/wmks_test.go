@@ -1,9 +1,12 @@
 package driver
 
 import (
+	"bytes"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -114,5 +117,17 @@ func TestConsoleTarget(t *testing.T) {
 	}
 	if got.Origin != "https://h" || !got.Insecure {
 		t.Errorf("Origin = %q, Insecure = %v", got.Origin, got.Insecure)
+	}
+}
+
+// A screen update split across frames can look like a VMware message, so the
+// content of these must stay out of the log.
+func TestServerMessageContentIsNotLogged(t *testing.T) {
+	var out bytes.Buffer
+	log.SetOutput(&out)
+	defer log.SetOutput(os.Stderr)
+	(&WMKSClient{}).handleServerMessage([]byte{127, 99, 0, 8, 222, 173, 190, 239})
+	if strings.Contains(out.String(), "222 173 190 239") {
+		t.Fatalf("log contains message content: %s", out.String())
 	}
 }

@@ -478,11 +478,7 @@ func (c *WMKSClient) handleServerMessage(data []byte) {
 	}
 
 	subtype := data[1]
-	logLen := len(data)
-	if logLen > 20 {
-		logLen = 20
-	}
-	log.Printf("[DEBUG] WMKS server message: subtype=%d len=%d data=%v", subtype, len(data), data[:logLen])
+	log.Printf("[DEBUG] WMKS server message: subtype=%d len=%d", subtype, len(data))
 
 	switch subtype {
 	case msgVMWServerCaps:

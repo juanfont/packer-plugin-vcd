@@ -287,7 +287,7 @@ func (b *Builder) Run(ctx context.Context, ui packersdk.Ui, hook packersdk.Hook)
 	)
 
 	b.runner = commonsteps.NewRunnerWithPauseFn(steps, b.config.PackerConfig, ui, state)
-	b.runner.Run(ctx, state)
+	runSteps(ctx, b.runner, state)
 
 	if rawErr, ok := state.GetOk("error"); ok {
 		return nil, rawErr.(error)
@@ -314,4 +314,13 @@ func (b *Builder) Run(ctx context.Context, ui packersdk.Ui, hook packersdk.Hook)
 	}
 
 	return artifact, nil
+}
+
+// runSteps runs the build and then ends its context. Cleanups normally stop
+// background work such as the periodic console pictures, but modes like
+// -on-error=abort skip them.
+func runSteps(ctx context.Context, runner multistep.Runner, state multistep.StateBag) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	runner.Run(ctx, state)
 }
