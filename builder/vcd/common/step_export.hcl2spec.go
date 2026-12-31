@@ -33,7 +33,7 @@ func (*FlatExportConfig) HCL2Spec() map[string]hcldec.Spec {
 		"name":                 &hcldec.AttrSpec{Name: "name", Type: cty.String, Required: false},
 		"force":                &hcldec.AttrSpec{Name: "force", Type: cty.Bool, Required: false},
 		"output_directory":     &hcldec.AttrSpec{Name: "output_directory", Type: cty.String, Required: false},
-		"directory_permission": &hcldec.AttrSpec{Name: "directory_permission", Type: cty.Bool, Required: false}, /* TODO(azr): could not find type */
+		"directory_permission": &hcldec.AttrSpec{Name: "directory_permission", Type: cty.Number, Required: false},
 	}
 	return s
 }
